@@ -16,7 +16,7 @@ public class ServerDelivery
         ssh.Connect();
 
         using var cmd = ssh.RunCommand("mkdir -p /opt/jammer &&"+
-                                       "curl -fsSL -o /opt/jammer/jammer.new https://github.com/Vimer5410/Jammer/releases/download/v0.1.0/jammer-linux-server-x64 &&" +
+                                       "curl -fsSL -o /opt/jammer/jammer.new https://github.com/Vimer5410/Jammer/releases/latest/download/jammer-linux-server-x64 &&" +
                                        "chmod +x /opt/jammer/jammer.new &&" +
                                        "mv /opt/jammer/jammer.new /opt/jammer/jammer");
         
@@ -51,7 +51,7 @@ public class ServerDelivery
             {
                 _serverDeliveryLogger.Error("соединение оборвалось при получении данных");
                 using var newCmd = ssh.RunCommand("mkdir -p /opt/jammer &&"+
-                                                  "curl -fL -o /opt/jammer/jammer https://github.com/Vimer5410/Jammer/releases/download/v0.1.0/jammer-linux-server-x64 &&"+
+                                                  "curl -fL -o /opt/jammer/jammer https://github.com/Vimer5410/Jammer/releases/latest/download/jammer-linux-server-x64 &&"+
                                                   "chmod +x /opt/jammer/jammer");
 
                 if (newCmd.ExitStatus == 0)
@@ -83,7 +83,7 @@ public class ServerDelivery
     {
         _serverDeliveryLogger.Information("попытка установить сервер через sftp...");
         
-        string url = "https://github.com/Vimer5410/Jammer/releases/download/v0.1.0/jammer-linux-server-x64";
+        string url = "https://github.com/Vimer5410/Jammer/releases/latest/download/jammer-linux-server-x64";
         string localPath = Path.Combine(Path.GetTempPath(), "jammer-linux-server-x64");
         
         using var sftp = new SftpClient(ssh.ConnectionInfo);

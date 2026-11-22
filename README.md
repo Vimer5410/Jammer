@@ -1,28 +1,47 @@
-# Jammer
-Jammer is a specialized solution for Layer 3 network tunneling, written in C#. It allows you to create an encrypted tunnel between a local computer and a remote exit node to bypass deep packet inspection (DPI) and network restrictions.
+# About the project
+Jammer Core is a specialized Layer 3 network tunneling solution written from scratch in C#. 
+It allows you to create an encrypted tunnel between a local computer and a remote exit node to bypass deep packet inspection (DPI) and network restrictions.
 
 ## Technical architecture
 The project implements the classic TUN-to-TCP tunneling model:
-- Incoming traffic (local): captures raw IPv4 datagrams from the virtual network interface (WinTun on Windows)
-- Transformation: encapsulates the datagrams in a custom framed transport protocol
-- Encryption: applies an ECDH+AES cryptographic layer to encrypt each packet
-- Transmission: relays the encrypted data via TCP to the remote exit node (UDP transport is under development)
-- Outbound traffic (remote): decapsulates and decrypts traffic on the exit node
+- Incoming traffic (local): Captures raw IPv4 datagrams from a virtual network interface (WinTun on Windows)
+- Conversion: encapsulates datagrams in a transport protocol with custom framing
+- Encryption: Applies the ECDH+AES cryptographic layer to encrypt each packet
+- Transmission: relays encrypted data over TCP to a remote exit node (UDP transport protocol is under development)
+- Outgoing traffic (remote): decapsulates and decrypts traffic at the exit node
+
 
 ---
 
-## Implemented
-- L3 tunneling: operates at the IP level, supporting TCP and partially UDP protocols
-- WinTun integration: uses the high-performance WinTun driver for Windows
-- Packet framing to ensure correct delivery sequencing
-- A cryptographic layer using ECDH to establish a shared secret and AES to encrypt data packets
-- Split-tunnel routing on the client, so only tunneled traffic goes through the virtual interface while the rest of the connection stays intact
+
+## Implemented functions
+- Layer 3 tunneling: works at the IP layer, supports TCP (IPv4) protocols
+- Integration with WinTun, using wintun.dll from WireGuard to create a network adapter
+- Integration with LinuxTun, using P/Invoke to invoke libc code, to create a network adapter
+- Framing packages to ensure proper delivery sequence
+- Using ECDH cryptographic algorithms to create a shared key, and AES to encrypt data packets
+- WinRoute and LinuxRoute to create routing rules for all traffic through the Tun interface
+- Multi-client support, multiple clients on one server (up to 254 simultaneous connections)
+- Convenient deployment of the protocol server infrastructure, in just a few clicks
+- Creation of connection links, such as jammer://
+- Optimization of connection speed and stability (using BBR, disabling the Nagle algorithm) 
+
+
+---
+
 
 ## Planned
-- LinuxTun implementation for cross-platform support on Unix-like machines
-- A Routing class for Linux routing tables
-- IP forwarding + NAT on the exit node, so tunneled traffic can actually reach the public internet
-- Traffic obfuscation: adding noise/padding to packet payloads, similar to AmneziaWG
+- Remove unnecessary memory allocations by switching to Span<T> and Memory<T> (with BenchmarkDotNet measurements before and after)
+- JammerLink integration into the client side
+- Server public key in the link (`jammer://name@ip:port?key=...`) to authenticate the server
+- QR code generation for jammer:// links
+- Adding UDP transport
+- Creation of a single common class for client connection
+- Try to change the cryptographic primitives to ChaCha20-Poly1305
+- Adding TLS mimicry
+- Automatic reconnection with exponential backoff
+- Connection statistics: bytes sent/received, current speed, ping to the server
+- Server configuration via command-line arguments or a config file
 
 ---
 
@@ -32,4 +51,3 @@ The project implements the classic TUN-to-TCP tunneling model:
 
 
 <img width="818" height="1095" alt="image" src="https://github.com/user-attachments/assets/1f890347-f3d0-4c56-ab9f-11a222822553" />
-
