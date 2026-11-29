@@ -64,6 +64,17 @@ public class Crypto
 
         public static byte[] Decrypt(byte[] encryptedData, byte[] key)
         {
+            if (encryptedData == null)
+            {
+                throw new ArgumentNullException(nameof(encryptedData),
+                    "[Crypto] пакет не имеет ссылки на объект в куче");
+            }
+            if (encryptedData.Length<(nonceSize + tagSize))
+            {
+                throw new ArgumentException(
+                    "[Crypto] пакет слишком короткий: отсутствует место для nonce и тега", 
+                    nameof(encryptedData));
+            }
             
             int encryptedDataLenght = encryptedData.Length - nonceSize - tagSize;
 

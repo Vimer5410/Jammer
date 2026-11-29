@@ -123,12 +123,6 @@ class Program
         {
             var input = _tun.ReceivePacket();
             
-            if (input == null)
-            {
-                WinTun.WaitUntilNewDataReceived();
-                continue;
-            }
-            
             var data = Crypto.AES.Encrypt(input, key);
             await Frame.WriteFrameAsync(tcpSocket,data);
             

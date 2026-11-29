@@ -290,25 +290,27 @@ public class WinTun : ITun
         {
             throw new InvalidOperationException("[WinTun] сессия не активна");
         }
-    
-        _receivedPackets = WintunReceivePacket(_session, out _packetSize);
-    
-        if (_receivedPackets == IntPtr.Zero)
-        {
-            int error = Marshal.GetLastWin32Error();
-            return null;
-        }
-    
-        byte[] receivedPacketsBytes = new byte[_packetSize];
-        Marshal.Copy(_receivedPackets, receivedPacketsBytes, 0, (int)_packetSize);
-        WintunReleaseReceivePacket(_session, _receivedPackets);
-        
-        if (receivedPacketsBytes!=null)
-        {
-            _tunLogger.Debug("получено {bytes} байт", receivedPacketsBytes.Length);
-        }
 
-        return receivedPacketsBytes;
+        while (true)
+        {
+            _receivedPackets = WintunReceivePacket(_session, out _packetSize);
+            
+            if (_receivedPackets == IntPtr.Zero)
+            {
+                WaitUntilNewDataReceived();
+                continue;
+            }
+            
+            byte[] receivedPacketsBytes = new byte[_packetSize];
+            Marshal.Copy(_receivedPackets, receivedPacketsBytes, 0, (int)_packetSize);
+            WintunReleaseReceivePacket(_session, _receivedPackets);
+        
+            _tunLogger.Debug("получено {bytes} байт", receivedPacketsBytes.Length);
+
+            return receivedPacketsBytes;
+        }
+        
+        
     }
     
 

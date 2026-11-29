@@ -9,8 +9,10 @@ public class Frame
 
     public static async Task WriteFrameAsync(Socket client,byte[] data)
     {
+        //здесь фрейм по уммолчанию равен массиву длинной 4 байта
         byte[] alldata = new byte[data.Length + 4];
         BinaryPrimitives.WriteInt32BigEndian(alldata.AsSpan(0, 4), data.Length);
+        
         data.AsSpan().CopyTo(alldata.AsSpan(4));
 
         await client.SendAsync(alldata);
