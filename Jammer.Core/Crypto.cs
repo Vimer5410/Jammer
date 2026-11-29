@@ -24,41 +24,40 @@ public class Crypto
         
         public static byte[] Encrypt(string data, byte[] key)
         {
-            byte[] nonce = new byte[nonceSize];
-            byte[] tag = new byte[tagSize];
-            
-            RandomNumberGenerator.Fill(nonce);
-            
             byte[] dataBytes = Encoding.UTF8.GetBytes(data);
-            byte[] encryptedData = new byte[dataBytes.Length];
+            byte[] finalPackage = new byte[nonceSize+dataBytes.Length+tagSize];
+            
+            RandomNumberGenerator.Fill(finalPackage.AsSpan(0, nonceSize));
             
             using (AesGcm _aesGcm = new AesGcm(key,tagSizeInBytes:16))
             {
-                _aesGcm.Encrypt(nonce, dataBytes, encryptedData, tag);
+                _aesGcm.Encrypt(finalPackage.AsSpan(0, nonceSize),
+                    dataBytes,
+                    finalPackage.AsSpan(nonceSize, dataBytes.Length),
+                    finalPackage.AsSpan(nonceSize + dataBytes.Length, tagSize));
             }
-            var finalPackage = nonce.Concat(encryptedData).Concat(tag).ToArray();
             
             return finalPackage;
         }
         
         public static byte[] Encrypt(byte[] data, byte[] key)
         {
-            byte[] nonce = new byte[nonceSize];
-            byte[] tag = new byte[tagSize];
-            
-            RandomNumberGenerator.Fill(nonce);
             if (data==null)
             {
                 throw new NullReferenceException("[Crypto] массив байт data пустой");
             }
             
-            byte[] encryptedData = new byte[data.Length];
+            byte[] finalPackage = new byte[nonceSize + data.Length + tagSize];
+            
+            RandomNumberGenerator.Fill(finalPackage.AsSpan(0, nonceSize));
             
             using (AesGcm _aesGcm = new AesGcm(key,tagSizeInBytes:16))
             {
-                _aesGcm.Encrypt(nonce, data, encryptedData, tag);
+                _aesGcm.Encrypt(finalPackage.AsSpan(0, nonceSize),
+                    data,
+                    finalPackage.AsSpan(nonceSize, data.Length),
+                    finalPackage.AsSpan(nonceSize+data.Length, tagSize));
             }
-            var finalPackage = nonce.Concat(encryptedData).Concat(tag).ToArray();
             
             return finalPackage;
         }
@@ -67,10 +66,10 @@ public class Crypto
         {
             
             int encryptedDataLenght = encryptedData.Length - nonceSize - tagSize;
-            
-            byte[] nonce = encryptedData.Take(nonceSize).ToArray();
-            byte[] cipherText = encryptedData.Skip(nonceSize).Take(encryptedDataLenght).ToArray();
-            byte[] tag = encryptedData.Skip(nonceSize + encryptedDataLenght).Take(tagSize).ToArray();
+
+            ReadOnlySpan<byte> nonce = encryptedData.AsSpan(0, nonceSize);
+            ReadOnlySpan<byte> cipherText = encryptedData.AsSpan(nonceSize, encryptedDataLenght);
+            ReadOnlySpan<byte> tag = encryptedData.AsSpan(nonceSize + encryptedDataLenght, tagSize);
             
             byte[] decryptedData = new byte[encryptedDataLenght];
             
