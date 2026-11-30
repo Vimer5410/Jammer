@@ -29,7 +29,88 @@ public class LinuxTun : ITun
     
     //драйвер 'T' (TUN), команда номер 202, передаём данные размером с int
     private static readonly ulong TUNSETIFF = CalcIoctlNumber(IOC_WRITE, sizeof(int), 'T', 202);
+
     
+    /// <summary>
+    /// Инициализация LinuxTun интерфейса
+    /// </summary>
+    public void InitializeTunnel()
+    {
+        _fd = open("/dev/net/tun", O_RDWR);
+        var ifreq = new Ifreq("JammerTun", IFF_TUN | IFF_NO_PI, new byte[22]);
+        
+        if (_fd<0)
+        {
+            throw new IOException(
+                $"[LinuxTun] не получилось создать адаптер, код ошибки {Marshal.GetLastWin32Error()} ");
+        }
+        else
+        {
+            int rc=ioctl(_fd, TUNSETIFF, ref ifreq);
+            if (rc<0)
+            {
+                throw new IOException($"[LinuxTun] ошибка ioctl, код ошибки {Marshal.GetLastWin32Error()}");
+            }
+        }
+    }
+
+    
+    /// <summary>
+    /// Выдача LinuxTun интерфейсу собственного ip адреса
+    /// </summary>
+    public void ConfigureIpAddress(string ipAddress, int maskLength)
+    {
+        RunProcess("ip", $"addr add {ipAddress}/{maskLength} dev JammerTun");
+        _linuxTunLogger.Information("интерфейсу JammerTun присвоен ip адрес");
+    }
+
+    
+    /// <summary>
+    /// Запуск сессии чтения/записи пакетов
+    /// </summary>
+    public void StartSession()
+    {
+        RunProcess("ip", "link set JammerTun up");
+        _linuxTunLogger.Information("адаптер JammerTun успешно поднят");
+    }
+    
+    
+    /// <summary>
+    /// Закрытие сессии чтения/записи пакетов
+    /// </summary>
+    public void CloseSession()
+    {
+        if (_fd>=0)
+        {
+            close(_fd);
+            _fd = -1;
+        }
+    }
+    
+    
+    /// <summary>
+    /// Отправка ip пакета в TUN интерфейс
+    /// </summary>
+    public void SendPacket(byte[] packet)
+    {
+        var packetWrite=write(_fd, packet, (nuint)packet.Length);
+    }
+    
+    
+    /// <summary>
+    /// Чтение ip пакета из Tun интерфейса
+    /// </summary>
+    public byte[] ReceivePacket()
+    {
+        byte[] buffer = new byte[2048];
+        int packetRead = read(_fd, buffer, (nuint)buffer.Length);
+        return buffer[..packetRead]; //fix: сделать по нормальному, потому что сейчас создается второй массив, длинной packetRead, аллокация памяти
+    }
+    
+    
+
+    #region Вспомогательные методы
+
     // направление * IOC_DIR_PLACE + размер * IOC_SIZE_PLACE + буква * IOC_TYPE_PLACE + номер
     private static ulong CalcIoctlNumber(ulong direction, ulong size, char type, ulong number)
     {
@@ -39,6 +120,40 @@ public class LinuxTun : ITun
                + number;
     }
     
+    
+    private void RunProcess(string operand, string command)
+    {
+        ProcessStartInfo processStartInfo = new ProcessStartInfo();
+        processStartInfo.FileName = $"{operand}";
+        processStartInfo.Arguments = command;
+        processStartInfo.RedirectStandardError = true;
+        processStartInfo.CreateNoWindow = true;
+        processStartInfo.Verb = "runas";
+        processStartInfo.UseShellExecute = false;
+
+        using (Process process = Process.Start(processStartInfo))
+        {
+            if (process==null)
+            {
+                throw new InvalidOperationException("[LinuxTun] не удалалось запустить процесс Ip");
+            }
+
+            string error = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+
+            if (process.ExitCode!=0)
+            {
+                throw new InvalidOperationException(
+                    $"команда {command} завершилась с ошибкой {process.ExitCode}: {error}");
+            }
+        }
+    }
+
+    #endregion
+    
+    
+    #region P/Invoke обертка над libc
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Ifreq
     {
@@ -104,136 +219,6 @@ public class LinuxTun : ITun
         ulong count
     );
 
-    
-    /// <summary>
-    /// Инициализация LinuxTun интерфейса
-    /// </summary>
-    public void InitializeTunnel()
-    {
-        _fd = open("/dev/net/tun", O_RDWR);
-        var ifreq = new Ifreq("JammerTun", IFF_TUN | IFF_NO_PI, new byte[22]);
-        
-        if (_fd<0)
-        {
-            throw new IOException(
-                $"[LinuxTun] не получилось создать адаптер, код ошибки {Marshal.GetLastWin32Error()} ");
-        }
-        else
-        {
-            int rc=ioctl(_fd, TUNSETIFF, ref ifreq);
-            if (rc<0)
-            {
-                throw new IOException($"[LinuxTun] ошибка ioctl, код ошибки {Marshal.GetLastWin32Error()}");
-            }
-        }
-    }
-
-    /// <summary>
-    /// Выдача LinuxTun интерфейсу собственного ip адреса
-    /// </summary>
-    public void ConfigureIpAddress(string ipAddress, int maskLength)
-    {
-        ProcessStartInfo processStartInfo = new ProcessStartInfo();
-        processStartInfo.FileName = "ip";
-        processStartInfo.Arguments = $"addr add {ipAddress}/{maskLength} dev JammerTun";
-        processStartInfo.CreateNoWindow = true;
-        processStartInfo.Verb = "runas";
-        processStartInfo.UseShellExecute = false;
-    
-        //добавляем логирование ошибок
-        processStartInfo.RedirectStandardOutput = true;
-        processStartInfo.RedirectStandardError = true;
-
-        Task.Delay(1000);
-
-        using (Process process = Process.Start(processStartInfo))
-        {
-            if (process == null)
-            {
-                throw new NullReferenceException("[LinuxTun] не удалось присвоить ip адрес интерфейсу");
-            }
-
-            process.WaitForExit();
-            
-            if (process.ExitCode!=0)
-            {
-                var error = process.StandardError.ReadToEnd();
-                throw new IOException($"[LinuxTun] метод ConfigureIpAddress завершился с ошибкой {error}");
-            }
-            
-            _linuxTunLogger.Information("интерфейсу JammerTun присвоен ip адрес");
-        }
-    }
-
-    
-    /// <summary>
-    /// Запуск сессии чтения/записи пакетов
-    /// </summary>
-    public void StartSession()
-    {
-        ProcessStartInfo processStartInfo = new ProcessStartInfo();
-        processStartInfo.FileName = "ip";
-        processStartInfo.Arguments = "link set JammerTun up";
-        processStartInfo.CreateNoWindow = true;
-        processStartInfo.Verb = "runas";
-        processStartInfo.UseShellExecute = false;
-    
-        //добавляем логирование ошибок
-        processStartInfo.RedirectStandardOutput = true;
-        processStartInfo.RedirectStandardError = true;
-
-        Task.Delay(1000);
-        using (Process process = Process.Start(processStartInfo))
-        {
-            if (process==null)
-            {
-                throw new NullReferenceException("[LinuxTun] не удалось поднять сетевой интерфейс JammerTun");
-            }
-
-            process.WaitForExit();
-
-            if (process.ExitCode!=0)
-            {
-                var error = process.StandardError.ReadToEnd();
-                process.StandardOutput.ReadToEnd();
-                throw new IOException($"[LinuxTun] метод StartSession завершился с ошибкой {error}");
-            }
-            
-            _linuxTunLogger.Information("адаптер JammerTun успешно поднят");
-        }
-    }
-
-    
-    /// <summary>
-    /// Закрытие сессии чтения/записи пакетов
-    /// </summary>
-    public void CloseSession()
-    {
-        if (_fd>=0)
-        {
-            close(_fd);
-            _fd = -1;
-        }
-    }
-    
-    
-    
-    /// <summary>
-    /// Отправка ip пакета в TUN интерфейс
-    /// </summary>
-    public void SendPacket(byte[] packet)
-    {
-        var packetWrite=write(_fd, packet, (nuint)packet.Length);
-    }
-    
-    /// <summary>
-    /// Чтение ip пакета из Tun интерфейса
-    /// </summary>
-    public byte[] ReceivePacket()
-    {
-        byte[] buffer = new byte[2048];
-        int packetRead = read(_fd, buffer, (nuint)buffer.Length);
-        return buffer[..packetRead]; //fix: сделать по нормальному, потому что сейчас создается второй массив, длинной packetRead, аллокация памяти
-    }
+    #endregion
     
 }

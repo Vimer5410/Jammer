@@ -166,6 +166,8 @@ public class SshService
         }
     }
 
+
+    #region Вспомогательные методы
     private static bool IsValidIpAddress(string ip)
     {
         var iptype=Uri.CheckHostName(ip);
@@ -176,6 +178,8 @@ public class SshService
     {
         return (port > 0 && port < 65536);
     }
+
+    #endregion
 }
 
 public class DeployException : Exception

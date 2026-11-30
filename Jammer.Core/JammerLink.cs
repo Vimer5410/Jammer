@@ -50,6 +50,9 @@ public class JammerLink
         throw new ArgumentException("[JammerLink] ошибка парсинга ссылки");
     }
 
+    
+    
+    #region Вспомогательные методы
     private static bool IsValidName(string name)
     {
         bool flag = true;
@@ -84,4 +87,7 @@ public class JammerLink
     {
         return (port > 0 && port < 65536);
     }
+    
+    #endregion
+   
 }

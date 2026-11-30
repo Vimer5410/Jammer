@@ -7,6 +7,55 @@ namespace Jammer.Core.Routing;
 public class LinuxRoute : IRoute
 {
     private static ILogger _linuxRouteLogger = Log.ForContext("SourceContext", "LinuxRoute");
+    
+    
+    /// <summary>
+    /// создание правил маршрутизации для всего трафика через Tun интерфейс
+    /// если интерфейс или шлюз не найдены, берет текущие активные
+    /// </summary>
+    public void Route(string serverIp, string clientIp, string? localInterface, string? localGatewayIp)
+    {
+        if (localInterface==null | localGatewayIp==null)
+        {
+            var networkInfo = GetActiveNetworkInfo();
+
+            localInterface = networkInfo.interfaceName;
+            localGatewayIp = networkInfo.gatewayIp;
+        }
+        
+        RunProcess("ip",$"route add {serverIp}/32 via {localGatewayIp} dev {localInterface}");
+        
+        RunProcess("ip","route add 0.0.0.0/1 via 172.16.0.1 dev JammerTun");
+        
+        RunProcess("ip","route add 128.0.0.0/1 via 172.16.0.1 dev JammerTun");
+    }
+
+    
+    /// <summary>
+    /// Очистка/удаление маршрутов
+    /// </summary>
+    public void Clean(string serverIp, string localInterface)
+    {
+        RunProcess("ip",$"route del {serverIp}/32");
+        
+        RunProcess("ip","route del 0.0.0.0/1");
+        
+        RunProcess("ip","route del 128.0.0.0/1");
+    }
+
+    
+    /// <summary>
+    /// настройка DNS записей, чтобы избежать DNS leak
+    /// </summary>
+    public void DNS()
+    {
+        RunProcess("resolvectl",$"dns JammerTun 1.1.1.1");
+        
+        RunProcess("resolvectl",$"domain JammerTun ~.");
+    }
+
+
+    #region Вспомогательные методы
 
     /// <summary>
     /// выполнение linux команды, без привязки к операнду, аналог RunNetsh() в WinTun
@@ -74,49 +123,5 @@ public class LinuxRoute : IRoute
         
     }
     
-    
-    /// <summary>
-    /// создание правил маршрутизации для всего трафика через Tun интерфейс
-    /// если интерфейс или шлюз не найдены, берет текущие активные
-    /// </summary>
-    public void Route(string serverIp, string clientIp, string? localInterface, string? localGatewayIp)
-    {
-        if (localInterface==null | localGatewayIp==null)
-        {
-            var networkInfo = GetActiveNetworkInfo();
-
-            localInterface = networkInfo.interfaceName;
-            localGatewayIp = networkInfo.gatewayIp;
-        }
-        
-        RunProcess("ip",$"route add {serverIp}/32 via {localGatewayIp} dev {localInterface}");
-        
-        RunProcess("ip","route add 0.0.0.0/1 via 172.16.0.1 dev JammerTun");
-        
-        RunProcess("ip","route add 128.0.0.0/1 via 172.16.0.1 dev JammerTun");
-    }
-
-    
-    /// <summary>
-    /// Очистка/удаление маршрутов
-    /// </summary>
-    public void Clean(string serverIp, string localInterface)
-    {
-        RunProcess("ip",$"route del {serverIp}/32");
-        
-        RunProcess("ip","route del 0.0.0.0/1");
-        
-        RunProcess("ip","route del 128.0.0.0/1");
-    }
-
-    
-    /// <summary>
-    /// настройка DNS записей, чтобы избежать DNS leak
-    /// </summary>
-    public void DNS()
-    {
-        RunProcess("resolvectl",$"dns JammerTun 1.1.1.1");
-        
-        RunProcess("resolvectl",$"domain JammerTun ~.");
-    }
+    #endregion
 }

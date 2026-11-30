@@ -9,71 +9,6 @@ namespace Jammer.Core.Routing;
 public class WinRoute : IRoute
 {
     private static ILogger _winRouteLogger = Log.ForContext("SourceContext", "WinRoute");
-
-    /// <summary>
-    /// запуск netsh и выполнение переданной команды, ждет завершения команды
-    /// </summary>
-    private static void RunNetsh(string command)
-    {
-        ProcessStartInfo processStartInfo = new ProcessStartInfo();
-        processStartInfo.FileName = "netsh";
-        processStartInfo.Arguments = command;
-        processStartInfo.CreateNoWindow = true;
-        processStartInfo.Verb = "runas";
-        processStartInfo.UseShellExecute = false;
-
-        using (Process process = Process.Start(processStartInfo))
-        {
-            if (process==null)
-            {
-                throw new InvalidOperationException("[WinRoute] не удалалось запустить процесс netsh");
-            }
-
-            process.WaitForExit();
-            
-            if (process.ExitCode != 0)
-            {
-                _winRouteLogger.Error("Команда 'netsh {Command}' завершилась с кодом {ExitCode}", command, process.ExitCode);
-            }
-        }
-    }
-    
-    /// <summary>
-    /// получение текущего имени интерфейса и ip маршрутизатора
-    /// </summary>
-    private static (string interfaceName, string gatewayIp) GetActiveNetworkInfo()
-    {
-        List<string> fakeAdapterList = new List<string>
-        {
-            "jammer", "wintun", "wireguard", "vpn", "proton", "tap-windows",
-            "hyper-v", "virtualbox", "vmware", "virtual",
-            "docker", "br-", "veth", "virbr", "tun", "tap", "wg", "amn"
-        };
-        
-        foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces())
-        {
-            string adapter = networkInterface.Name.ToLower();
-            
-            if (networkInterface.OperationalStatus == OperationalStatus.Up && 
-                (networkInterface.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 || networkInterface.NetworkInterfaceType == NetworkInterfaceType.Ethernet) &&
-                !fakeAdapterList.Any(el => adapter.Contains(el, StringComparison.OrdinalIgnoreCase)))
-                
-            {
-                var props = networkInterface.GetIPProperties();
-                
-                var gateway = props.GatewayAddresses
-                    .FirstOrDefault(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
-
-                if (gateway != null)
-                {
-                    return (networkInterface.Name, gateway.Address.ToString());
-                }
-            }
-        }
-
-        //запасной фоллбек если ничего не нашлось
-        return ("Ethernet", "192.168.1.1");
-    }
     
     
     /// <summary>
@@ -134,6 +69,76 @@ public class WinRoute : IRoute
         
     }
 
+
+    #region Вспомогательные методы
+
+    /// <summary>
+    /// запуск netsh и выполнение переданной команды, ждет завершения команды
+    /// </summary>
+    private static void RunNetsh(string command)
+    {
+        ProcessStartInfo processStartInfo = new ProcessStartInfo();
+        processStartInfo.FileName = "netsh";
+        processStartInfo.Arguments = command;
+        processStartInfo.CreateNoWindow = true;
+        processStartInfo.Verb = "runas";
+        processStartInfo.UseShellExecute = false;
+
+        using (Process process = Process.Start(processStartInfo))
+        {
+            if (process==null)
+            {
+                throw new InvalidOperationException("[WinRoute] не удалалось запустить процесс netsh");
+            }
+
+            process.WaitForExit();
+            
+            if (process.ExitCode != 0)
+            {
+                _winRouteLogger.Error("Команда 'netsh {Command}' завершилась с кодом {ExitCode}", command, process.ExitCode);
+            }
+        }
+    }
+    
+    
+    /// <summary>
+    /// получение текущего имени интерфейса и ip маршрутизатора
+    /// </summary>
+    private static (string interfaceName, string gatewayIp) GetActiveNetworkInfo()
+    {
+        List<string> fakeAdapterList = new List<string>
+        {
+            "jammer", "wintun", "wireguard", "vpn", "proton", "tap-windows",
+            "hyper-v", "virtualbox", "vmware", "virtual",
+            "docker", "br-", "veth", "virbr", "tun", "tap", "wg", "amn"
+        };
+        
+        foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            string adapter = networkInterface.Name.ToLower();
+            
+            if (networkInterface.OperationalStatus == OperationalStatus.Up && 
+                (networkInterface.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 || networkInterface.NetworkInterfaceType == NetworkInterfaceType.Ethernet) &&
+                !fakeAdapterList.Any(el => adapter.Contains(el, StringComparison.OrdinalIgnoreCase)))
+                
+            {
+                var props = networkInterface.GetIPProperties();
+                
+                var gateway = props.GatewayAddresses
+                    .FirstOrDefault(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+
+                if (gateway != null)
+                {
+                    return (networkInterface.Name, gateway.Address.ToString());
+                }
+            }
+        }
+
+        //запасной фоллбек если ничего не нашлось
+        return ("Ethernet", "192.168.1.1");
+    }
+    
+    
     /// <summary>
     /// автоматическое выполнение ncpa.cpl--Ethernet--свойства--доступ--разрешить другим пользователям сети...
     /// </summary>
@@ -192,4 +197,8 @@ public class WinRoute : IRoute
             throw;
         }
     }
+
+    #endregion
+
+
 }

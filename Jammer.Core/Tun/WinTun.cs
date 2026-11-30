@@ -7,9 +7,7 @@ namespace Jammer.Core.Tun;
 
 public class WinTun : ITun
 {
-    [DllImport("wintun.dll")]
-    static extern uint WintunGetRunningDriverVersion();
-
+    
     private static readonly Guid _guid = new Guid("1d453f1f-f44a-4aec-bbba-199313aa96ec");
     
     private static IntPtr _tunAdapter= IntPtr.Zero;
@@ -23,104 +21,8 @@ public class WinTun : ITun
     private static uint _packetSize = 0xFFFF;
 
     private static ILogger _tunLogger = Log.ForContext("SourceContext", "WinTun");
-    public static void WinTunTest()
-    {
-        try
-        {
-            uint version = WintunGetRunningDriverVersion();
-            _tunLogger.Information($"Wintun version: {version >> 16}.{version & 0xFFFF}");
-        }
-        catch (DllNotFoundException)
-        {
-            _tunLogger.Error("DLL не найдена(указан не тот путь или разрядность)");
-        }
-        catch (EntryPointNotFoundException)
-        {
-            _tunLogger.Error("DLL найдена, но функция не та - возможно неверная версия Wintun");
-        }
-    }
     
     
-    // работа с адаптером
-    [DllImport("wintun.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr WintunCreateAdapter
-    (
-        string name,
-        string tunnelType,
-        IntPtr requestedGUID
-    );
-
-    [DllImport("wintun.dll")]
-    private static extern void WintunCloseAdapter
-    (
-        IntPtr adapter
-    );
-
-    [DllImport("wintun.dll")]
-    public static extern IntPtr WintunOpenAdapter
-    (
-        string name
-    );
-    
-    // работа с сессией
-    [DllImport("wintun.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr WintunStartSession
-    (
-        IntPtr adapter,
-        uint capacity
-    );
-
-    [DllImport("wintun.dll")]
-    private static extern void WintunEndSession
-    (
-        IntPtr session
-    );
-
-    
-    // работа с сетью и пакетами
-    [DllImport("wintun.dll")]
-    private static extern void WintunSendPacket
-    (
-        IntPtr session,
-        IntPtr packet
-    );
-
-    [DllImport("wintun.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr WintunReceivePacket
-    (
-        IntPtr session,
-        out uint packetSize
-    );
-
-    [DllImport("wintun.dll")]
-    private static extern void WintunReleaseReceivePacket
-    (
-        IntPtr session,
-        IntPtr packet
-    );
-
-    [DllImport("wintun.dll")]
-    private static extern IntPtr WintunAllocateSendPacket
-    (
-        IntPtr session,
-        uint packetSize
-    );
-    
-
-    [DllImport("wintun.dll")]
-    public static extern IntPtr WintunGetReadWaitEvent
-    (
-        IntPtr session
-    );
-    
-    
-    [DllImport("kernel32.dll")]
-    private static extern uint WaitForSingleObject
-    (
-        IntPtr handle,
-        uint milliseconds
-    );
-
 
     /// <summary>
     /// инициализация WinTun интерфейса
@@ -174,6 +76,7 @@ public class WinTun : ITun
         }
     }
 
+    
     /// <summary>
     /// Выдача WinTun интерфейсу собственного ip адреса
     /// </summary>
@@ -273,13 +176,6 @@ public class WinTun : ITun
         WintunSendPacket(_session, buffer);
     }
 
-    public static void WaitUntilNewDataReceived()
-    {
-        var readWaitEvent = WintunGetReadWaitEvent(_session);
-        WaitForSingleObject(readWaitEvent, UInt32.MaxValue);
-        
-    }
-
     
     /// <summary>
     /// Чтение ip пакета из Tun интерфейса (исходящий трафик из windows в ваш туннель)
@@ -313,7 +209,9 @@ public class WinTun : ITun
         
     }
     
-
+    
+    #region Вспомогательные методы
+    
     private static void RunNetsh(string command)
     {
         ProcessStartInfo processStartInfo = new ProcessStartInfo();
@@ -354,4 +252,100 @@ public class WinTun : ITun
             }
         }
     }
+    
+    
+    private static void WaitUntilNewDataReceived()
+    {
+        var readWaitEvent = WintunGetReadWaitEvent(_session);
+        WaitForSingleObject(readWaitEvent, UInt32.MaxValue);
+        
+    }
+
+    #endregion
+    
+    
+    #region P/Invoke обертка над WinTun.dll
+
+    // работа с адаптером
+    [DllImport("wintun.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr WintunCreateAdapter
+    (
+        string name,
+        string tunnelType,
+        IntPtr requestedGUID
+    );
+
+    [DllImport("wintun.dll")]
+    private static extern void WintunCloseAdapter
+    (
+        IntPtr adapter
+    );
+
+    [DllImport("wintun.dll")]
+    private static extern IntPtr WintunOpenAdapter
+    (
+        string name
+    );
+    
+    // работа с сессией
+    [DllImport("wintun.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr WintunStartSession
+    (
+        IntPtr adapter,
+        uint capacity
+    );
+
+    [DllImport("wintun.dll")]
+    private static extern void WintunEndSession
+    (
+        IntPtr session
+    );
+
+    
+    // работа с сетью и пакетами
+    [DllImport("wintun.dll")]
+    private static extern void WintunSendPacket
+    (
+        IntPtr session,
+        IntPtr packet
+    );
+
+    [DllImport("wintun.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr WintunReceivePacket
+    (
+        IntPtr session,
+        out uint packetSize
+    );
+
+    [DllImport("wintun.dll")]
+    private static extern void WintunReleaseReceivePacket
+    (
+        IntPtr session,
+        IntPtr packet
+    );
+
+    [DllImport("wintun.dll")]
+    private static extern IntPtr WintunAllocateSendPacket
+    (
+        IntPtr session,
+        uint packetSize
+    );
+    
+
+    [DllImport("wintun.dll")]
+    private static extern IntPtr WintunGetReadWaitEvent
+    (
+        IntPtr session
+    );
+    
+    
+    [DllImport("kernel32.dll")]
+    private static extern uint WaitForSingleObject
+    (
+        IntPtr handle,
+        uint milliseconds
+    );
+
+    #endregion
+    
 }
