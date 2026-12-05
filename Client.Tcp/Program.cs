@@ -8,56 +8,29 @@ using Serilog;
 
 class Program
 {
-    public static string serverIp { get; private set; }
-    
-    public static int serverPort { get; private set; }
-
-    private static Socket tcpSocket;
-
-    private static byte[] key = new byte[32];
-
-    private static ITun _tun;
-
-    private static IRoute _route;
-
     private static ILogger _clientTcpLogger = Log.ForContext("SourceContext", "Client-Tcp");
-    
+
+    private static string _serverIp;
+
+    private static int _serverPort = 7777;
     async static Task Main(string[] args)
     {
         Logging.ConfigureLogger();
-        
-        //ping 172.16.0.1 -l 1000
-        await Task.WhenAll(ReceiveMessageAsync(), SendMessageAsync());
-        
+
+        var client = new JammerClient();
+
+        Console.WriteLine("Введите ip сервера");
+        _serverIp = Console.ReadLine();
+        Console.WriteLine("Введите port сервера");
+        _serverPort = Convert.ToInt32(Console.ReadLine());
+
+        await client.ConfigureClientAsync(_serverIp, _serverPort);
+
+        await client.DataTransfer();
+
     }
     
 
-    async static Task ReceiveMessageAsync()
-    {
-        while (true)
-        {
-            byte[] buffer = await Frame.ReadFrameAsync(tcpSocket);
-            
-            var data = Crypto.AES.Decrypt(buffer, key);
-            _tun.SendPacket(data);
-            
-            _clientTcpLogger.Debug("Получено {Bytes} байт", data.Length);
-        }
-    }
     
-
-    async static Task SendMessageAsync()
-    {
-        
-        while (true)
-        {
-            var input = _tun.ReceivePacket();
-            
-            var data = Crypto.AES.Encrypt(input, key);
-            await Frame.WriteFrameAsync(tcpSocket,data);
-            
-            _clientTcpLogger.Debug("Отправлено {Bytes} байт", data.Length);
-        }
-    }
     
 }

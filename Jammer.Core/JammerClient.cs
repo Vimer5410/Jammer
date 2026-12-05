@@ -22,7 +22,7 @@ public class JammerClient
 
     private ILogger _clientTcpLogger = Log.ForContext("SourceContext", "JammerClient");
     
-    public async Task ConfigureClient(string serverIp, int serverPort = 7777)
+    public async Task ConfigureClientAsync(string serverIp, int serverPort = 7777)
     {
         _serverIp = serverIp;
         _serverPort = serverPort;
@@ -82,6 +82,40 @@ public class JammerClient
         _clientTcpLogger.Information("Получен идентификатор клиента: {id}", clientId);
         
         return clientId;
+    }
+
+
+    public async Task DataTransfer()
+    {
+        await Task.WhenAll(ReceiveDataAsync(), Task.Run(SendDataAsync));
+    }
+    
+    async Task ReceiveDataAsync()
+    {
+        while (true)
+        {
+            byte[] buffer = await Frame.ReadFrameAsync(tcpSocket);
+            
+            var data = Crypto.AES.Decrypt(buffer, key);
+            _tun.SendPacket(data);
+            
+            _clientTcpLogger.Debug("Получено {Bytes} байт", data.Length);
+        }
+    }
+    
+
+    async Task SendDataAsync()
+    {
+        
+        while (true)
+        {
+            var input = _tun.ReceivePacket();
+            
+            var data = Crypto.AES.Encrypt(input, key);
+            await Frame.WriteFrameAsync(tcpSocket,data);
+            
+            _clientTcpLogger.Debug("Отправлено {Bytes} байт", data.Length);
+        }
     }
     
 }
