@@ -182,6 +182,11 @@ public class WinTun : ITun
     /// </summary>
     public byte[] ReceivePacket()
     {
+        return ReceivePacket(CancellationToken.None);
+    }
+
+    public byte[] ReceivePacket(CancellationToken cancellationToken)
+    {
         if (_session == IntPtr.Zero)
         {
             throw new InvalidOperationException("[WinTun] сессия не активна");
@@ -189,10 +194,17 @@ public class WinTun : ITun
 
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             _receivedPackets = WintunReceivePacket(_session, out _packetSize);
             
             if (_receivedPackets == IntPtr.Zero)
             {
+                int error = Marshal.GetLastWin32Error();
+                if (error != 259) // пакетов пока нет
+                {
+                    throw new IOException($"[WinTun] ошибка чтения пакета, код {error}");
+                }
+
                 WaitUntilNewDataReceived();
                 continue;
             }
@@ -257,7 +269,11 @@ public class WinTun : ITun
     private static void WaitUntilNewDataReceived()
     {
         var readWaitEvent = WintunGetReadWaitEvent(_session);
-        WaitForSingleObject(readWaitEvent, UInt32.MaxValue);
+        uint result = WaitForSingleObject(readWaitEvent, 100);
+        if (result != 0 && result != 258) // Событие или WAIT_TIMEOUT
+        {
+            throw new IOException($"[WinTun] ошибка ожидания пакета, код {Marshal.GetLastWin32Error()}");
+        }
         
     }
 
@@ -339,7 +355,7 @@ public class WinTun : ITun
     );
     
     
-    [DllImport("kernel32.dll")]
+    [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint WaitForSingleObject
     (
         IntPtr handle,

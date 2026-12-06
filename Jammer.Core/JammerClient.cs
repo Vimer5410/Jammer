@@ -20,10 +20,21 @@ public class JammerClient
 
     private IRoute _route;
 
+    private CancellationTokenSource? _transferCancellation;
+    private Task _dataTransferTask = Task.CompletedTask;
+
     private ILogger _clientTcpLogger = Log.ForContext("SourceContext", "JammerClient");
     
     public async Task ConfigureClientAsync(string serverIp, int serverPort = 7777)
     {
+        if (!_dataTransferTask.IsCompleted)
+        {
+            throw new InvalidOperationException("[JammerClient] сначала отключите текущее соединение");
+        }
+
+        _transferCancellation?.Dispose();
+        _transferCancellation = null;
+
         _serverIp = serverIp;
         _serverPort = serverPort;
         
@@ -71,6 +82,62 @@ public class JammerClient
         }
     }
     
+
+    public async Task DisconnectAsync()
+    {
+        _transferCancellation?.Cancel();
+        tcpSocket?.Close();
+
+        if (_transferCancellation == null)
+        {
+            CloseTunnel();
+            return;
+        }
+
+        await _dataTransferTask.ConfigureAwait(false);
+    }
+    
+    
+    public Task DataTransfer()
+    {
+        if (!_dataTransferTask.IsCompleted)
+        {
+            throw new InvalidOperationException("[JammerClient] передача уже запущена");
+        }
+
+        _transferCancellation?.Dispose();
+        _transferCancellation = new CancellationTokenSource();
+        _dataTransferTask = TransferDataAsync(_transferCancellation);
+        return _dataTransferTask;
+    }
+
+    private async Task TransferDataAsync(CancellationTokenSource cancellation)
+    {
+        CancellationToken token = cancellation.Token;
+        Task receiveTask = Task.Run(() => ReceiveDataAsync(token));
+        Task sendTask = Task.Run(() => SendDataAsync(token));
+
+        await Task.WhenAny(receiveTask, sendTask).ConfigureAwait(false);
+        cancellation.Cancel();
+        tcpSocket.Close();
+
+        try
+        {
+            await Task.WhenAll(receiveTask, sendTask).ConfigureAwait(false);
+        }
+        finally
+        {
+            CloseTunnel();
+        }
+    }
+
+    private void CloseTunnel()
+    {
+        tcpSocket?.Close();
+        _route?.Clean(_serverIp, "JammerTun");
+        _tun?.CloseSession();
+    }
+    
     
     private async Task<int> ReceiveClientIdAsync()
     {
@@ -83,39 +150,46 @@ public class JammerClient
         
         return clientId;
     }
-
-
-    public async Task DataTransfer()
+    
+    async Task ReceiveDataAsync(CancellationToken cancellationToken)
     {
-        await Task.WhenAll(ReceiveDataAsync(), Task.Run(SendDataAsync));
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                byte[] buffer = await Frame.ReadFrameAsync(tcpSocket);
+
+                var data = Crypto.AES.Decrypt(buffer, key);
+                _tun.SendPacket(data);
+
+                _clientTcpLogger.Debug("Получено {Bytes} байт", data.Length);
+            }
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested && ex is OperationCanceledException or SocketException or ObjectDisposedException or IOException)
+        { }
     }
     
-    async Task ReceiveDataAsync()
-    {
-        while (true)
-        {
-            byte[] buffer = await Frame.ReadFrameAsync(tcpSocket);
-            
-            var data = Crypto.AES.Decrypt(buffer, key);
-            _tun.SendPacket(data);
-            
-            _clientTcpLogger.Debug("Получено {Bytes} байт", data.Length);
-        }
-    }
-    
 
-    async Task SendDataAsync()
+    async Task SendDataAsync(CancellationToken cancellationToken)
     {
-        
-        while (true)
+        try
         {
-            var input = _tun.ReceivePacket();
-            
-            var data = Crypto.AES.Encrypt(input, key);
-            await Frame.WriteFrameAsync(tcpSocket,data);
-            
-            _clientTcpLogger.Debug("Отправлено {Bytes} байт", data.Length);
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var input = _tun is WinTun winTun
+                    ? winTun.ReceivePacket(cancellationToken)
+                    : _tun.ReceivePacket();
+
+                var data = Crypto.AES.Encrypt(input, key);
+                await Frame.WriteFrameAsync(tcpSocket,data);
+
+                _clientTcpLogger.Debug("Отправлено {Bytes} байт", data.Length);
+            }
         }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested && ex is OperationCanceledException or SocketException or ObjectDisposedException or IOException)
+        { }
     }
     
 }
